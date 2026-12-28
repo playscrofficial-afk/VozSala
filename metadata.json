@@ -1,0 +1,6 @@
+{
+  "name": "VozSala",
+  "description": "Chat de voz en tiempo real para comunicarte con tu equipo mientras juegan.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
