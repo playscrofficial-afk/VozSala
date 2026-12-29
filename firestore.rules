@@ -1,0 +1,394 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // Primitive Helpers
+    // ------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 10 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidHexColor(c) {
+      return c is string && c.size() == 7 && c.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidStringList(items, maxSize) {
+      return items is list &&
+        items.size() <= maxSize &&
+        (items.size() == 0 || items[0] is string);
+    }
+
+    function isValidReactionsMap(reactions) {
+      return reactions is map &&
+        reactions.keys().hasOnly(['👍', '🔥', '😂', '❤️', '🎮']);
+    }
+
+    function isValidReplyPreview(replyTo) {
+      return replyTo is map &&
+        replyTo.keys().hasAll(['id', 'senderName', 'senderColor', 'text']) &&
+        replyTo.keys().hasOnly(['id', 'senderName', 'senderColor', 'text']) &&
+        replyTo.id is string && replyTo.id.size() >= 1 && replyTo.id.size() <= 128 &&
+        replyTo.senderName is string && replyTo.senderName.size() >= 1 && replyTo.senderName.size() <= 24 &&
+        isValidHexColor(replyTo.senderColor) &&
+        replyTo.text is string && replyTo.text.size() <= 160;
+    }
+
+    // ------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // ------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['displayName', 'color', 'updatedAt']) &&
+        data.keys().hasOnly(['displayName', 'color', 'updatedAt']) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 24 &&
+        isValidHexColor(data.color) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJoinedPrivateChannel(data) {
+      return data.keys().hasAll(['channelId', 'name', 'topic', 'code', 'joinedAt']) &&
+        data.keys().hasOnly(['channelId', 'name', 'topic', 'code', 'joinedAt']) &&
+        isValidId(data.channelId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 30 &&
+        data.topic is string && data.topic.size() <= 80 &&
+        isValidRoomCode(data.code) &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidVoiceRoom(data) {
+      return data.keys().hasAll([
+          'code', 'name', 'game', 'maxUsers', 'isDefault',
+          'seriesKey', 'memberCount', 'memberNames', 'creatorId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'name', 'game', 'maxUsers', 'isDefault',
+          'seriesKey', 'memberCount', 'memberNames', 'creatorId', 'createdAt'
+        ]) &&
+        isValidRoomCode(data.code) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 40 &&
+        data.game is string && data.game.size() <= 32 &&
+        data.maxUsers is int && data.maxUsers >= 2 && data.maxUsers <= 16 &&
+        data.isDefault is bool &&
+        data.seriesKey is string && data.seriesKey.size() <= 20 &&
+        data.seriesKey in ['', 'general', 'competitivo', 'varios'] &&
+        data.memberCount is int && data.memberCount >= 0 && data.memberCount <= data.maxUsers &&
+        isValidStringList(data.memberNames, 16) &&
+        data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRoomPeer(data) {
+      return data.keys().hasAll([
+          'id', 'displayName', 'color', 'muted', 'deafened', 'hasMic', 'joinedAt', 'lastSeenAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'displayName', 'color', 'muted', 'deafened', 'hasMic', 'joinedAt', 'lastSeenAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 24 &&
+        isValidHexColor(data.color) &&
+        data.muted is bool &&
+        data.deafened is bool &&
+        data.hasMic is bool &&
+        data.joinedAt is timestamp &&
+        data.lastSeenAt is timestamp;
+    }
+
+    function isValidSignal(data) {
+      return data.keys().hasAll(['fromPeerId', 'toPeerId', 'signalType', 'payload', 'createdAt']) &&
+        data.keys().hasOnly(['fromPeerId', 'toPeerId', 'signalType', 'payload', 'createdAt']) &&
+        isValidId(data.fromPeerId) &&
+        isValidId(data.toPeerId) &&
+        data.fromPeerId != data.toPeerId &&
+        data.signalType is string && data.signalType.size() <= 10 &&
+        data.signalType in ['offer', 'answer', 'ice'] &&
+        data.payload is map &&
+        data.payload.size() <= 6 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTextChannel(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'topic', 'isPrivate', 'isDefault',
+          'code', 'messageCount', 'creatorId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'topic', 'isPrivate', 'isDefault',
+          'code', 'messageCount', 'creatorId', 'createdAt'
+        ]) &&
+        isValidId(data.id) && data.id.size() >= 2 && data.id.size() <= 64 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 30 &&
+        data.topic is string && data.topic.size() <= 80 &&
+        data.isPrivate is bool &&
+        data.isDefault is bool &&
+        data.code is string && data.code.size() <= 10 &&
+        (!data.isPrivate || isValidRoomCode(data.code)) &&
+        data.messageCount is int && data.messageCount >= 0 &&
+        data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChannelMember(data) {
+      return data.keys().hasAll(['userId', 'joinCode', 'joinedAt']) &&
+        data.keys().hasOnly(['userId', 'joinCode', 'joinedAt']) &&
+        isValidId(data.userId) &&
+        data.joinCode is string && data.joinCode.size() <= 10 &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidChannelCodeLookup(data) {
+      return data.keys().hasAll(['channelId', 'creatorId', 'createdAt']) &&
+        data.keys().hasOnly(['channelId', 'creatorId', 'createdAt']) &&
+        isValidId(data.channelId) && data.channelId.size() >= 2 && data.channelId.size() <= 64 &&
+        data.creatorId is string && data.creatorId.size() >= 1 && data.creatorId.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'senderColor', 'text', 'timestamp', 'reactions']) &&
+        data.keys().hasOnly(['senderId', 'senderName', 'senderColor', 'text', 'timestamp', 'reactions', 'replyTo']) &&
+        isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 24 &&
+        isValidHexColor(data.senderColor) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+        data.timestamp is timestamp &&
+        isValidReactionsMap(data.reactions) &&
+        (!('replyTo' in data) || isValidReplyPreview(data.replyTo));
+    }
+
+    function isChannelMember(channelId) {
+      return exists(/databases/$(database)/documents/textChannels/$(channelId)/members/$(request.auth.uid));
+    }
+
+    function canAccessChannel(channelId) {
+      let ch = get(/databases/$(database)/documents/textChannels/$(channelId)).data;
+      return ch.isPrivate == false || isChannelMember(channelId);
+    }
+
+    // ------------------------------------------------------------------------
+    // Startup connection probe (read-only)
+    // ------------------------------------------------------------------------
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // Users (Owner-Only, No PII)
+    // ------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'color', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /privateChannels/{channelId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(channelId);
+        allow list: if isOwner(userId) && resource.data.channelId is string;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(channelId) &&
+          isValidJoinedPrivateChannel(incoming()) &&
+          incoming().channelId == channelId &&
+          incoming().joinedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/textChannels/$(channelId)) &&
+          existsAfter(/databases/$(database)/documents/textChannels/$(channelId)/members/$(request.auth.uid));
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(channelId);
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // Voice Rooms
+    // ------------------------------------------------------------------------
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && resource.data.code is string;
+      allow create: if isSignedIn() && isValidRoomCode(roomCode) &&
+        isValidVoiceRoom(incoming()) &&
+        incoming().code == roomCode &&
+        incoming().creatorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().memberCount == 0 &&
+        incoming().memberNames.size() == 0;
+      allow update: if isSignedIn() && isValidRoomCode(roomCode) &&
+        isValidVoiceRoom(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().creatorId == existing().creatorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().isDefault == existing().isDefault &&
+        incoming().seriesKey == existing().seriesKey &&
+        incoming().maxUsers == existing().maxUsers &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'memberNames']);
+      allow delete: if isSignedIn() && isValidRoomCode(roomCode) &&
+        existing().isDefault == false &&
+        existing().memberCount == 0 &&
+        (existing().creatorId == request.auth.uid || existing().seriesKey != '');
+
+      match /peers/{peerId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(peerId);
+        allow list: if isSignedIn() && resource.data.id is string;
+        allow create: if isOwner(peerId) && isValidRoomCode(roomCode) && isValidId(peerId) &&
+          exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+          isValidRoomPeer(incoming()) &&
+          incoming().id == request.auth.uid &&
+          incoming().joinedAt == request.time &&
+          incoming().lastSeenAt == request.time;
+        allow update: if isOwner(peerId) && isValidRoomCode(roomCode) && isValidId(peerId) &&
+          isValidRoomPeer(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().lastSeenAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'color', 'muted', 'deafened', 'hasMic', 'lastSeenAt'
+          ]);
+        allow delete: if isOwner(peerId) && isValidRoomCode(roomCode) && isValidId(peerId);
+      }
+
+      match /signals/{signalId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(signalId) &&
+          (existing().toPeerId == request.auth.uid || existing().fromPeerId == request.auth.uid);
+        allow list: if isSignedIn() && resource.data.toPeerId == request.auth.uid;
+        allow create: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(signalId) &&
+          exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+          isValidSignal(incoming()) &&
+          incoming().fromPeerId == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(signalId) &&
+          (existing().toPeerId == request.auth.uid || existing().fromPeerId == request.auth.uid);
+      }
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(messageId);
+        allow list: if isSignedIn() && resource.data.senderId is string;
+        allow create: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(messageId) &&
+          exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+          isValidChatMessage(incoming()) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().timestamp == request.time &&
+          incoming().reactions.size() == 0;
+        allow update: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(messageId) &&
+          isValidChatMessage(incoming()) &&
+          incoming().senderId == existing().senderId &&
+          incoming().timestamp == existing().timestamp &&
+          incoming().text == existing().text &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['reactions']);
+        allow delete: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(messageId) &&
+          existing().senderId == request.auth.uid;
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // Discord-style Global, Public & Private Text Channels
+    // ------------------------------------------------------------------------
+    match /textChannels/{channelId} {
+      allow get: if isSignedIn() && isValidId(channelId) &&
+        (existing().isPrivate == false || isChannelMember(channelId) || existing().creatorId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.isPrivate == false;
+      allow create: if isSignedIn() && isValidId(channelId) &&
+        isValidTextChannel(incoming()) &&
+        incoming().id == channelId &&
+        incoming().creatorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().messageCount == 0;
+      allow update: if isSignedIn() && isValidId(channelId) &&
+        isValidTextChannel(incoming()) &&
+        canAccessChannel(channelId) &&
+        incoming().id == existing().id &&
+        incoming().creatorId == existing().creatorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().isPrivate == existing().isPrivate &&
+        incoming().isDefault == existing().isDefault &&
+        incoming().code == existing().code &&
+        incoming().messageCount == existing().messageCount + 1 &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['messageCount']);
+      allow delete: if false;
+
+      match /members/{userId} {
+        allow get: if isOwner(userId) && isValidId(channelId) && isValidId(userId);
+        allow list: if false;
+        allow create: if isOwner(userId) && isValidId(channelId) && isValidId(userId) &&
+          existsAfter(/databases/$(database)/documents/textChannels/$(channelId)) &&
+          isValidChannelMember(incoming()) &&
+          incoming().userId == request.auth.uid &&
+          incoming().joinedAt == request.time &&
+          (
+            getAfter(/databases/$(database)/documents/textChannels/$(channelId)).data.isPrivate == false ||
+            getAfter(/databases/$(database)/documents/textChannels/$(channelId)).data.creatorId == request.auth.uid ||
+            incoming().joinCode == getAfter(/databases/$(database)/documents/textChannels/$(channelId)).data.code
+          );
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(channelId) && isValidId(userId);
+      }
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(channelId) && isValidId(messageId) &&
+          canAccessChannel(channelId);
+        allow list: if isSignedIn() &&
+          canAccessChannel(channelId) &&
+          resource.data.senderId is string;
+        allow create: if isSignedIn() && isValidId(channelId) && isValidId(messageId) &&
+          canAccessChannel(channelId) &&
+          isValidChatMessage(incoming()) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().timestamp == request.time &&
+          incoming().reactions.size() == 0;
+        allow update: if isSignedIn() && isValidId(channelId) && isValidId(messageId) &&
+          canAccessChannel(channelId) &&
+          isValidChatMessage(incoming()) &&
+          incoming().senderId == existing().senderId &&
+          incoming().timestamp == existing().timestamp &&
+          incoming().text == existing().text &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['reactions']);
+        allow delete: if isSignedIn() && isValidId(channelId) && isValidId(messageId) &&
+          canAccessChannel(channelId) &&
+          existing().senderId == request.auth.uid;
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // Private Chat Invite Code Exact-Match Lookup (no list / enumeration)
+    // ------------------------------------------------------------------------
+    match /channelCodes/{code} {
+      allow get: if isSignedIn() && isValidRoomCode(code);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidRoomCode(code) &&
+        isValidChannelCodeLookup(incoming()) &&
+        incoming().creatorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/textChannels/$(incoming().channelId));
+      allow update, delete: if false;
+    }
+  }
+}

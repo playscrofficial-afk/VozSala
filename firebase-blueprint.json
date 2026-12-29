@@ -1,0 +1,371 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Minimal non-PII gaming profile for a signed-in user (owner-only).",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "description": "Nickname shown in voice rooms and chats."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "maxLength": 7,
+          "description": "Hex avatar color from the palette."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": ["displayName", "color", "updatedAt"]
+    },
+    "JoinedPrivateChannel": {
+      "title": "JoinedPrivateChannel",
+      "description": "Private text channel index entry stored under a user's own subcollection.",
+      "type": "object",
+      "properties": {
+        "channelId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30
+        },
+        "topic": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["channelId", "name", "topic", "code", "joinedAt"]
+    },
+    "VoiceRoom": {
+      "title": "VoiceRoom",
+      "description": "A voice room lobby entry (default series, auto-overflow, or custom).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "game": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "maxUsers": {
+          "type": "number"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "seriesKey": {
+          "type": "string",
+          "enum": ["", "general", "competitivo", "varios"],
+          "maxLength": 20
+        },
+        "memberCount": {
+          "type": "number"
+        },
+        "memberNames": {
+          "type": "array"
+        },
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "name",
+        "game",
+        "maxUsers",
+        "isDefault",
+        "seriesKey",
+        "memberCount",
+        "memberNames",
+        "creatorId",
+        "createdAt"
+      ]
+    },
+    "RoomPeer": {
+      "title": "RoomPeer",
+      "description": "Active participant presence inside a voice room.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "maxLength": 7
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "deafened": {
+          "type": "boolean"
+        },
+        "hasMic": {
+          "type": "boolean"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "displayName", "color", "muted", "deafened", "hasMic", "joinedAt", "lastSeenAt"]
+    },
+    "WebRtcSignal": {
+      "title": "WebRtcSignal",
+      "description": "Directed WebRTC signaling message (offer, answer, or ICE candidate).",
+      "type": "object",
+      "properties": {
+        "fromPeerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "toPeerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "signalType": {
+          "type": "string",
+          "enum": ["offer", "answer", "ice"],
+          "maxLength": 10
+        },
+        "payload": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["fromPeerId", "toPeerId", "signalType", "payload", "createdAt"]
+    },
+    "TextChannel": {
+      "title": "TextChannel",
+      "description": "Discord-style global, public, or private text channel.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30
+        },
+        "topic": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "isPrivate": {
+          "type": "boolean"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "messageCount": {
+          "type": "number"
+        },
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "topic",
+        "isPrivate",
+        "isDefault",
+        "code",
+        "messageCount",
+        "creatorId",
+        "createdAt"
+      ]
+    },
+    "ChannelMember": {
+      "title": "ChannelMember",
+      "description": "Membership grant document for private text channels.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "joinCode": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "joinCode", "joinedAt"]
+    },
+    "ChannelCodeLookup": {
+      "title": "ChannelCodeLookup",
+      "description": "Exact-match lookup mapping a private invite code to a channelId.",
+      "type": "object",
+      "properties": {
+        "channelId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["channelId", "creatorId", "createdAt"]
+    },
+    "ChatMessageDoc": {
+      "title": "ChatMessageDoc",
+      "description": "Chat message stored inside a voice room or text channel.",
+      "type": "object",
+      "properties": {
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "senderColor": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "maxLength": 7
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "replyTo": {
+          "type": "object"
+        },
+        "reactions": {
+          "type": "object"
+        }
+      },
+      "required": ["senderId", "senderName", "senderColor", "text", "timestamp", "reactions"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only non-PII user display name and avatar color."
+    },
+    "/users/{userId}/privateChannels/{channelId}": {
+      "schema": { "$ref": "#/entities/JoinedPrivateChannel" },
+      "description": "Owner-only index of private text channels the user joined."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/VoiceRoom" },
+      "description": "Voice rooms list and metadata."
+    },
+    "/rooms/{roomCode}/peers/{peerId}": {
+      "schema": { "$ref": "#/entities/RoomPeer" },
+      "description": "Active participants in a voice room."
+    },
+    "/rooms/{roomCode}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/WebRtcSignal" },
+      "description": "Ephemeral WebRTC signaling messages directed to a specific peer."
+    },
+    "/rooms/{roomCode}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessageDoc" },
+      "description": "Text chat messages scoped to a voice room."
+    },
+    "/textChannels/{channelId}": {
+      "schema": { "$ref": "#/entities/TextChannel" },
+      "description": "Global, public, and private text channels."
+    },
+    "/textChannels/{channelId}/members/{userId}": {
+      "schema": { "$ref": "#/entities/ChannelMember" },
+      "description": "Authorized members of a private text channel."
+    },
+    "/textChannels/{channelId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessageDoc" },
+      "description": "Text chat messages inside a Discord-style channel."
+    },
+    "/channelCodes/{code}": {
+      "schema": { "$ref": "#/entities/ChannelCodeLookup" },
+      "description": "Exact-code lookup table for private friend chats (no list)."
+    }
+  }
+}

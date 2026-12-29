@@ -7,6 +7,7 @@ import {
   Headphones,
   Link2,
   Lock,
+  LogOut,
   Menu,
   MessageSquare,
   Mic,
@@ -19,6 +20,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
 import { CreateRoomModal } from './components/CreateRoomModal';
@@ -27,6 +29,7 @@ import { DiscordChatFeed } from './components/DiscordChatFeed';
 import { ParticipantCard } from './components/ParticipantCard';
 import { RoomChatPanel } from './components/RoomChatPanel';
 import { WelcomeScreen } from './components/WelcomeScreen';
+import { auth, googleProvider } from './lib/firebase';
 import { useVoiceChat } from './lib/useVoiceChat';
 import { AVATAR_COLORS, type PeerState } from './shared/protocol';
 
@@ -121,14 +124,37 @@ export default function App() {
   });
   const autoJoinedChatRef = useRef(false);
 
-  const voice = useVoiceChat(profile);
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!onboarded || !urlChatCode || autoJoinedChatRef.current) return;
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (user?.displayName) {
+        setProfile((prev) => {
+          if (prev.displayName.trim().length >= 2) return prev;
+          const clean = user.displayName!.trim().slice(0, 24);
+          return { ...prev, displayName: clean };
+        });
+      }
+    });
+    return unsub;
+  }, []);
+
+  const voice = useVoiceChat(profile, {
+    authReady,
+    userId: authUser?.uid ?? null,
+  });
+
+  useEffect(() => {
+    if (!authUser || !onboarded || !urlChatCode || autoJoinedChatRef.current) return;
     if (voice.wsStatus !== 'connected') return;
     autoJoinedChatRef.current = true;
     voice.joinPrivateChannel(urlChatCode);
-  }, [onboarded, urlChatCode, voice.joinPrivateChannel, voice.wsStatus]);
+  }, [authUser, onboarded, urlChatCode, voice.joinPrivateChannel, voice.wsStatus]);
 
   useEffect(() => {
     try {
@@ -160,12 +186,40 @@ export default function App() {
     }
   }, [lastMsgCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handleGoogleSignIn = async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? '';
+      if (code === 'auth/popup-closed-by-user') {
+        setAuthError(null);
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          'Este dominio aún no está autorizado en Firebase Authentication (Configuración → Dominios autorizados).',
+        );
+      } else {
+        setAuthError('No pudimos iniciar sesión con Google. Intenta de nuevo.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await voice.leaveRoom();
+    voice.openTextChannel(null);
+    await signOut(auth);
+  };
+
   const handleOnboardingComplete = (name: string, color: string) => {
     const clean = name.trim().slice(0, 24) || 'Jugador';
     setProfile({ displayName: clean, color });
     setDraftName(clean);
     setDraftColor(color);
     setOnboarded(true);
+    voice.syncProfileToServer(clean, color);
     try {
       localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({ displayName: clean, color }));
       localStorage.setItem(ONBOARDED_STORAGE_KEY, '1');
@@ -182,6 +236,7 @@ export default function App() {
     const clean = draftName.trim().slice(0, 24) || 'Jugador';
     setProfile({ displayName: clean, color: draftColor });
     setDraftName(clean);
+    voice.syncProfileToServer(clean, draftColor);
     setEditingProfile(false);
   };
 
@@ -595,30 +650,53 @@ export default function App() {
                 <p className="text-xs text-[#8D94A2] truncate">Editar perfil</p>
               </div>
             </button>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="w-9 h-9 flex items-center justify-center rounded-xl text-[#9BA1AE] hover:text-white hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
-              aria-label="Ajustes de audio"
-              title="Ajustes de audio"
-            >
-              <SlidersHorizontal className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="w-9 h-9 flex items-center justify-center rounded-xl text-[#9BA1AE] hover:text-white hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
+                aria-label="Ajustes de audio"
+                title="Ajustes de audio"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="w-9 h-9 flex items-center justify-center rounded-xl text-[#9BA1AE] hover:text-[#FCA5A5] hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
+                aria-label="Cerrar sesión"
+                title="Cerrar sesión"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
       </div>
     </div>
   );
 
-  if (!onboarded) {
+  if (!authReady) {
+    return (
+      <div className="min-h-full w-full bg-[#0C0E13] text-[#F1F3F7] flex items-center justify-center p-6">
+        <p className="text-sm text-[#9BA1AE]">Cargando VozSala...</p>
+      </div>
+    );
+  }
+
+  if (!authUser || !onboarded) {
     return (
       <>
         <div ref={voice.remoteAudioContainerRef} className="hidden" aria-hidden="true" />
         <WelcomeScreen
-          initialName={profile.displayName}
+          initialName={profile.displayName || authUser?.displayName || ''}
           initialColor={profile.color}
           inviteCode={urlInviteCode}
           chatInviteCode={urlChatCode}
+          isAuthenticated={Boolean(authUser)}
+          authBusy={authBusy}
+          authError={authError}
+          onGoogleSignIn={() => void handleGoogleSignIn()}
           onComplete={handleOnboardingComplete}
         />
       </>
